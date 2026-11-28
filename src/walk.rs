@@ -383,11 +383,17 @@ impl BitrateWalk {
         if self.ping.is_some() {
             return false;
         }
-        if self.skipping.is_none() && self.pinged.is_some_and(|at| now.saturating_duration_since(at) < PING_SPACING) {
+        if self.skipping.is_none()
+            && self
+                .pinged
+                .is_some_and(|at| now.saturating_duration_since(at) < PING_SPACING)
+        {
             return false;
         }
         let (packets, bytes) = std::mem::take(&mut self.carried);
-        let quiet = packets > 0 && (bytes * 8 * crate::PACKETS_PER_SECOND as usize * QUIET_FRACTION as usize) < self.bitrate as usize * packets as usize;
+        let quiet = packets > 0
+            && (bytes * 8 * crate::PACKETS_PER_SECOND as usize * QUIET_FRACTION as usize)
+                < self.bitrate as usize * packets as usize;
         self.ping = Some((now, None, quiet));
         self.pinged = Some(now);
         true
@@ -410,7 +416,9 @@ impl BitrateWalk {
         {
             if lag < BEHIND_LAG {
                 self.skipping = None;
-            } else if last.is_some_and(|(before, was)| lag + went.saturating_duration_since(before) / 2 > was) {
+            } else if last
+                .is_some_and(|(before, was)| lag + went.saturating_duration_since(before) / 2 > was)
+            {
                 // One that did not drain by half that is the path's — another
                 // stream's queue at the bottleneck, a longer route — which no
                 // skip or rate drains, and the round trip it took is the
@@ -437,7 +445,12 @@ impl BitrateWalk {
         let (went, heard, quiet) = self.ping?;
         let least = self.least?;
         self.ping = Some((went, Some(now), quiet));
-        self.hear(now.saturating_duration_since(went).saturating_sub(least), quiet, heard.is_some(), now)
+        self.hear(
+            now.saturating_duration_since(went).saturating_sub(least),
+            quiet,
+            heard.is_some(),
+            now,
+        )
     }
 
     /// When [`Self::tick`] next has a ping to hear: `None` while none is in
@@ -489,7 +502,11 @@ impl BitrateWalk {
         let behind = lag >= BEHIND_LAG;
         // A ping is one hearing however often it is heard, overdue and then
         // back: its latest says what it found.
-        self.verdicts = if again { (self.verdicts & !1) | u8::from(behind) } else { ((self.verdicts << 1) | u8::from(behind)) & ((1 << VERDICT_WINDOW) - 1) };
+        self.verdicts = if again {
+            (self.verdicts & !1) | u8::from(behind)
+        } else {
+            ((self.verdicts << 1) | u8::from(behind)) & ((1 << VERDICT_WINDOW) - 1)
+        };
         let verdict = behind && (self.verdicts.count_ones() >= BEHIND_HEARINGS || lag >= LAG_ALONE);
         if lag >= SKIP_LAG && verdict && self.skipping.is_none() {
             self.skipping = Some((now, None));
@@ -500,7 +517,14 @@ impl BitrateWalk {
         } else if lag <= CLEAR_LAG {
             // Clear behind quiet sound is no evidence of room at the rate.
             let heard = (!quiet).then_some(lag);
-            let (since, count, most) = self.clear.map_or((now, 1, heard), |(since, count, most)| (since, count + 1, most.zip(heard).map(|(most, lag)| most.max(lag))));
+            let (since, count, most) =
+                self.clear.map_or((now, 1, heard), |(since, count, most)| {
+                    (
+                        since,
+                        count + 1,
+                        most.zip(heard).map(|(most, lag)| most.max(lag)),
+                    )
+                });
             self.clear = Some((since, count, most));
             if now.saturating_duration_since(since) >= RELIEF_SPAN {
                 self.behind = false;
@@ -513,14 +537,23 @@ impl BitrateWalk {
         }
         // A step up the link took, with nothing queued since, is followed by
         // the next sooner.
-        let climbing = self.reclaimed.is_some_and(|(_, at)| self.changed_at == Some(at)) && self.clear.is_some_and(|(.., most)| most.is_some_and(|most| most <= LAG_IDLE));
+        let climbing = self
+            .reclaimed
+            .is_some_and(|(_, at)| self.changed_at == Some(at))
+            && self
+                .clear
+                .is_some_and(|(.., most)| most.is_some_and(|most| most <= LAG_IDLE));
         let span = if climbing { CLIMB_SPAN } else { CLEAR_SPAN };
         // Walking back a step up the link refused does not wait out the full
         // cooldown: the refusal is in the next few pongs, and every packet is
         // queue. Only while that step is the last move, though. A link far
         // behind is looked at again sooner after a step down, every packet
         // coded over it being that much more queue.
-        let cooldown = if behind && self.reclaimed.is_some_and(|(_, at)| self.changed_at == Some(at)) {
+        let cooldown = if behind
+            && self
+                .reclaimed
+                .is_some_and(|(_, at)| self.changed_at == Some(at))
+        {
             REFUSAL_COOLDOWN
         } else if behind && lag >= LAG_HEAVY && self.stepped_down {
             HEAVY_COOLDOWN
@@ -529,7 +562,10 @@ impl BitrateWalk {
         } else {
             ADJUST_COOLDOWN
         };
-        if self.changed_at.is_some_and(|at| now.saturating_duration_since(at) < cooldown) {
+        if self
+            .changed_at
+            .is_some_and(|at| now.saturating_duration_since(at) < cooldown)
+        {
             return None;
         }
         let moved = if verdict {
@@ -544,7 +580,9 @@ impl BitrateWalk {
                 self.skipping = Some((now, None));
             }
             self.give_up(lag, now)
-        } else if self.clear.is_some_and(|(since, count, _)| count >= CLEAR_HEARINGS && now.saturating_duration_since(since) >= span) {
+        } else if self.clear.is_some_and(|(since, count, _)| {
+            count >= CLEAR_HEARINGS && now.saturating_duration_since(since) >= span
+        }) {
             self.take_back(now)
         } else {
             return None;
@@ -569,7 +607,10 @@ impl BitrateWalk {
             1
         };
         let mut moved = false;
-        if let Some((from, _)) = self.reclaimed.filter(|(_, at)| now.saturating_duration_since(*at) <= REFUSAL_WINDOW) {
+        if let Some((from, _)) = self
+            .reclaimed
+            .filter(|(_, at)| now.saturating_duration_since(*at) <= REFUSAL_WINDOW)
+        {
             // A step up the link refused: back to the rate it bore, and the
             // walk may come halfway back up towards the one it would not take.
             // A link that is still behind there steps down from it as usual.
@@ -597,10 +638,16 @@ impl BitrateWalk {
     /// held under a rate the link refused, and never past the ceiling. `false`
     /// when there is nothing to take back.
     fn take_back(&mut self, now: Instant) -> bool {
-        if self.refused.is_some_and(|(_, at)| now.saturating_duration_since(at) >= REFUSAL_HOLD) {
+        if self
+            .refused
+            .is_some_and(|(_, at)| now.saturating_duration_since(at) >= REFUSAL_HOLD)
+        {
             self.refused = None;
         }
-        let ceiling = self.refused.map_or(self.ceiling, |(cap, _)| cap).min(self.ceiling);
+        let ceiling = self
+            .refused
+            .map_or(self.ceiling, |(cap, _)| cap)
+            .min(self.ceiling);
         let wanted = self.bitrate.saturating_add(self.reclaim).min(ceiling);
         if wanted <= self.bitrate {
             return false;
@@ -610,7 +657,9 @@ impl BitrateWalk {
         self.reclaim = if wanted == ceiling && ceiling < self.ceiling {
             self.ceiling / STEP_UP
         } else {
-            self.reclaim.saturating_mul(2).min(self.ceiling / STEP_UP_MAX)
+            self.reclaim
+                .saturating_mul(2)
+                .min(self.ceiling / STEP_UP_MAX)
         };
         self.reclaimed = Some((self.bitrate, now));
         self.bitrate = wanted;
@@ -658,13 +707,22 @@ mod tests {
     /// move it made, if any.
     fn heard(walk: &mut BitrateWalk, lag: Duration, at: Instant) -> Option<u32> {
         sent(walk, Duration::ZERO);
-        assert!(walk.ping(at), "no ping could go at {:?} after the start", at.saturating_duration_since(Instant::now()));
+        assert!(
+            walk.ping(at),
+            "no ping could go at {:?} after the start",
+            at.saturating_duration_since(Instant::now())
+        );
         walk.pong(at + TRIP + lag)
     }
 
     /// `count` pings `lag` late, [`BATCH`] apart after `at`: every move, and
     /// when the last ping went.
-    fn hearings(walk: &mut BitrateWalk, count: u32, lag: Duration, mut at: Instant) -> (Vec<u32>, Instant) {
+    fn hearings(
+        walk: &mut BitrateWalk,
+        count: u32,
+        lag: Duration,
+        mut at: Instant,
+    ) -> (Vec<u32>, Instant) {
         let mut moved = Vec::new();
         for _ in 0..count {
             at += BATCH;
@@ -697,7 +755,10 @@ mod tests {
         let start = Instant::now();
         let mut walk = walk(BITRATE_DEFAULT, start);
         assert!(recovery(&mut walk, 4, start).is_empty());
-        assert_eq!((walk.ceiling(), walk.bitrate()), (BITRATE_DEFAULT, BITRATE_DEFAULT));
+        assert_eq!(
+            (walk.ceiling(), walk.bitrate()),
+            (BITRATE_DEFAULT, BITRATE_DEFAULT)
+        );
         assert!(!walk.behind());
     }
 
@@ -761,17 +822,29 @@ mod tests {
         walk.pong(at + quick);
         let at = at + BATCH;
         assert!(walk.ping(at));
-        assert_eq!(walk.pong(at + quick + late), Some(64_000), "{late:?} over the new least, with the one before");
+        assert_eq!(
+            walk.pong(at + quick + late),
+            Some(64_000),
+            "{late:?} over the new least, with the one before"
+        );
     }
 
     #[test]
     fn falling_behind_gives_rate_up_down_to_the_floor_once_a_cooldown() {
         let start = Instant::now();
         let mut walk = walk(96_000, start);
-        assert_eq!(heard(&mut walk, BEHIND_LAG, start), None, "one late pong is not a verdict");
+        assert_eq!(
+            heard(&mut walk, BEHIND_LAG, start),
+            None,
+            "one late pong is not a verdict"
+        );
         assert!(walk.behind(), "but it does put the link behind");
         let at = start + BATCH;
-        assert_eq!(heard(&mut walk, BEHIND_LAG, at), Some(64_000), "a third given up");
+        assert_eq!(
+            heard(&mut walk, BEHIND_LAG, at),
+            Some(64_000),
+            "a third given up"
+        );
         let moved = at + TRIP + BEHIND_LAG;
         let (inside, _) = hearings(&mut walk, 4, BEHIND_LAG, at);
         assert!(inside.is_empty(), "inside the cooldown");
@@ -780,9 +853,17 @@ mod tests {
         let later = later + ADJUST_COOLDOWN;
         assert_eq!(verdict(&mut walk, BEHIND_LAG, later), Some(28_444));
         let later = later + ADJUST_COOLDOWN;
-        assert_eq!(verdict(&mut walk, BEHIND_LAG, later), Some(BITRATE_FLOOR), "stops at the floor");
+        assert_eq!(
+            verdict(&mut walk, BEHIND_LAG, later),
+            Some(BITRATE_FLOOR),
+            "stops at the floor"
+        );
         let later = later + ADJUST_COOLDOWN;
-        assert_eq!(verdict(&mut walk, LAG_SEVERE, later), None, "nothing left to give");
+        assert_eq!(
+            verdict(&mut walk, LAG_SEVERE, later),
+            None,
+            "nothing left to give"
+        );
         assert_eq!(walk.bitrate(), BITRATE_FLOOR);
         assert!(walk.behind());
     }
@@ -801,7 +882,10 @@ mod tests {
                 assert_eq!(heard(&mut walk, Duration::ZERO, at), None, "{ceiling}");
             }
             assert_eq!(walk.bitrate(), ceiling);
-            assert!(walk.behind(), "the sender still hears that the link is behind");
+            assert!(
+                walk.behind(),
+                "the sender still hears that the link is behind"
+            );
         }
     }
 
@@ -809,11 +893,23 @@ mod tests {
     fn a_link_far_behind_gives_up_more_at_once() {
         let start = Instant::now();
         let mut heavy = walk(96_000, start);
-        assert_eq!(verdict(&mut heavy, LAG_HEAVY, start), Some(42_666), "two thirds twice");
+        assert_eq!(
+            verdict(&mut heavy, LAG_HEAVY, start),
+            Some(42_666),
+            "two thirds twice"
+        );
         let mut severe = walk(96_000, start);
-        assert_eq!(verdict(&mut severe, LAG_SEVERE, start), Some(28_444), "three");
+        assert_eq!(
+            verdict(&mut severe, LAG_SEVERE, start),
+            Some(28_444),
+            "three"
+        );
         let mut low = walk(64_000, start);
-        assert_eq!(verdict(&mut low, LAG_SEVERE, start), Some(BITRATE_FLOOR), "stopped by the floor");
+        assert_eq!(
+            verdict(&mut low, LAG_SEVERE, start),
+            Some(BITRATE_FLOOR),
+            "stopped by the floor"
+        );
         let mut high = walk(300_000, start);
         assert_eq!(verdict(&mut high, LAG_SEVERE, start), Some(88_888));
     }
@@ -827,11 +923,22 @@ mod tests {
         let mut far = walk(BITRATE_DEFAULT, start);
         assert_eq!(verdict(&mut far, LAG_HEAVY, start), Some(42_666));
         let moved = start + TRIP + LAG_HEAVY;
-        assert_eq!(verdict(&mut far, LAG_HEAVY, moved + HEAVY_COOLDOWN), Some(BITRATE_FLOOR), "still that far behind");
+        assert_eq!(
+            verdict(&mut far, LAG_HEAVY, moved + HEAVY_COOLDOWN),
+            Some(BITRATE_FLOOR),
+            "still that far behind"
+        );
         let mut little = walk(BITRATE_DEFAULT, start);
         assert_eq!(verdict(&mut little, LAG_HEAVY, start), Some(42_666));
-        assert_eq!(verdict(&mut little, LAG_HEAVY - MS, moved + HEAVY_COOLDOWN), None, "a little behind waits the full cooldown");
-        assert_eq!(verdict(&mut little, LAG_HEAVY - MS, moved + ADJUST_COOLDOWN), Some(28_444));
+        assert_eq!(
+            verdict(&mut little, LAG_HEAVY - MS, moved + HEAVY_COOLDOWN),
+            None,
+            "a little behind waits the full cooldown"
+        );
+        assert_eq!(
+            verdict(&mut little, LAG_HEAVY - MS, moved + ADJUST_COOLDOWN),
+            Some(28_444)
+        );
     }
 
     /// Two hearings behind among four are a verdict, as a link barely too
@@ -842,7 +949,10 @@ mod tests {
         let mut walk = walk(96_000, start);
         assert_eq!(heard(&mut walk, BEHIND_LAG, start), None);
         assert_eq!(heard(&mut walk, Duration::ZERO, start + BATCH), None);
-        assert_eq!(heard(&mut walk, BEHIND_LAG, start + 2 * BATCH), Some(64_000));
+        assert_eq!(
+            heard(&mut walk, BEHIND_LAG, start + 2 * BATCH),
+            Some(64_000)
+        );
     }
 
     /// A ping still out is heard [`OVERDUE`] past the least round trip and
@@ -866,12 +976,25 @@ mod tests {
         let mut at = first;
         while at + OVERDUE < start + TRIP + LAG_ALONE {
             at += OVERDUE;
-            assert_eq!(walk.tick(at), None, "{:?} late is still the one ping", at - start - TRIP);
+            assert_eq!(
+                walk.tick(at),
+                None,
+                "{:?} late is still the one ping",
+                at - start - TRIP
+            );
             assert!(!walk.skipping());
         }
-        assert_eq!(walk.tick(start + TRIP + LAG_ALONE), Some(28_444), "{LAG_ALONE:?} late is a verdict alone, and severe");
+        assert_eq!(
+            walk.tick(start + TRIP + LAG_ALONE),
+            Some(28_444),
+            "{LAG_ALONE:?} late is a verdict alone, and severe"
+        );
         assert!(walk.skipping());
-        assert_eq!(walk.pong(start + TRIP + LAG_ALONE + OVERDUE), None, "inside the cooldown");
+        assert_eq!(
+            walk.pong(start + TRIP + LAG_ALONE + OVERDUE),
+            None,
+            "inside the cooldown"
+        );
         assert_eq!(walk.next_tick(), None);
     }
 
@@ -892,13 +1015,19 @@ mod tests {
             at += OVERDUE;
         }
         assert_eq!(walk.pong(start + TRIP + held), None, "back {held:?} late");
-        assert!(!walk.skipping() && walk.behind(), "behind, so silence is shed, but nothing skipped");
+        assert!(
+            !walk.skipping() && walk.behind(),
+            "behind, so silence is shed, but nothing skipped"
+        );
         let (moved, _) = hearings(&mut walk, CLEAR_RUN, Duration::ZERO, start + held);
         assert_eq!((moved, walk.bitrate()), (vec![], 96_000));
         // Behind again on the next ping as well: a link that is too narrow.
         let mut walk = self::walk(96_000, start);
         assert_eq!(heard(&mut walk, held, start), None);
-        assert_eq!(heard(&mut walk, LAG_HEAVY, start + BATCH + held), Some(42_666));
+        assert_eq!(
+            heard(&mut walk, LAG_HEAVY, start + BATCH + held),
+            Some(42_666)
+        );
     }
 
     /// A walk that has had no pong yet does not know the round trip, and
@@ -924,7 +1053,10 @@ mod tests {
         assert_eq!(heard(&mut walk, Duration::ZERO, start), None);
         assert!(walk.behind());
         sent(&mut walk, LAG_HEAVY);
-        assert_eq!(heard(&mut walk, Duration::ZERO, start + BATCH), Some(42_666));
+        assert_eq!(
+            heard(&mut walk, Duration::ZERO, start + BATCH),
+            Some(42_666)
+        );
         // Heard once: the pong after is its own.
         assert_eq!(heard(&mut walk, Duration::ZERO, start + 2 * BATCH), None);
     }
@@ -965,7 +1097,10 @@ mod tests {
         assert_eq!(walk.tick(start + TRIP + LAG_ALONE), Some(28_444));
         assert!(walk.skipping(), "an overdue ping is a lag too");
         walk.pong(start + TRIP + LAG_ALONE + MS);
-        assert!(walk.skipping(), "its pong, though clear of its own lag, went before the skip");
+        assert!(
+            walk.skipping(),
+            "its pong, though clear of its own lag, went before the skip"
+        );
     }
 
     /// A lag that does not drain while nothing is written is the path's —
@@ -978,7 +1113,11 @@ mod tests {
         let mut walk = walk(BITRATE_DEFAULT, start);
         let path = SKIP_LAG + BEHIND_LAG;
         heard(&mut walk, path, start);
-        assert_eq!(heard(&mut walk, path, start + BATCH), Some(42_666), "heard as this sound's, at first");
+        assert_eq!(
+            heard(&mut walk, path, start + BATCH),
+            Some(42_666),
+            "heard as this sound's, at first"
+        );
         assert!(walk.skipping());
         let mut at = start + BATCH + TRIP + path;
         for _ in 0..2 {
@@ -986,12 +1125,19 @@ mod tests {
             at += TRIP + path;
             walk.pong(at);
         }
-        assert!(!walk.skipping(), "nothing more is skipped for the path's lag");
+        assert!(
+            !walk.skipping(),
+            "nothing more is skipped for the path's lag"
+        );
         // The clear run began with the pong that told the path's lag apart,
         // and a step up with nothing queued since is followed by the next
         // after a climb span.
         let (moved, _) = hearings(&mut walk, CLEAR_RUN, path, at + ADJUST_COOLDOWN);
-        assert_eq!(moved, [48_666, 60_666, 84_666], "and the walk climbs back on it");
+        assert_eq!(
+            moved,
+            [48_666, 60_666, 84_666],
+            "and the walk climbs back on it"
+        );
         assert!(!walk.behind());
     }
 
@@ -1005,7 +1151,10 @@ mod tests {
         let mut walk = walk(32_000, start);
         let path = LAG_HEAVY;
         assert_eq!(verdict(&mut walk, path, start), Some(BITRATE_FLOOR));
-        assert!(!walk.skipping(), "{path:?} above the floor is left to the rate");
+        assert!(
+            !walk.skipping(),
+            "{path:?} above the floor is left to the rate"
+        );
         let at = start + ADJUST_COOLDOWN;
         assert_eq!(verdict(&mut walk, path, at), None, "nothing left to give");
         assert!(walk.skipping(), "at the floor it is skipped");
@@ -1015,7 +1164,10 @@ mod tests {
             at += TRIP + path;
             walk.pong(at);
         }
-        assert!(!walk.skipping(), "nothing more is skipped for the path's lag");
+        assert!(
+            !walk.skipping(),
+            "nothing more is skipped for the path's lag"
+        );
         let (moved, _) = hearings(&mut walk, CLEAR_RUN, path, at + ADJUST_COOLDOWN);
         assert_eq!(moved, [26_000, 30_000], "and the walk climbs back on it");
     }
@@ -1062,7 +1214,11 @@ mod tests {
         let (moved, at_busy) = hearings(&mut busy, CLIMB_RUN, little, at_busy);
         assert!(moved.is_empty(), "{little:?} queued is not nothing");
         let (moved, _) = hearings(&mut busy, CLEAR_RUN - CLIMB_RUN, little, at_busy);
-        assert_eq!(moved, [82_000], "and the link keeping up climbs at the pace it did");
+        assert_eq!(
+            moved,
+            [82_000],
+            "and the link keeping up climbs at the pace it did"
+        );
     }
 
     /// A clear pong behind quiet sound, under a [`QUIET_FRACTION`] of the
@@ -1091,9 +1247,16 @@ mod tests {
         // One quiet batch among loud ones is enough to hold the climb.
         let (moved, at) = hearings(&mut walk, CLIMB_RUN - 1, Duration::ZERO, at);
         assert!(moved.is_empty());
-        assert_eq!(quiet(&mut walk, at + BATCH), None, "a batch of silence among them");
+        assert_eq!(
+            quiet(&mut walk, at + BATCH),
+            None,
+            "a batch of silence among them"
+        );
         let (moved, at) = hearings(&mut walk, CLIMB_RUN, Duration::ZERO, at + BATCH);
-        assert!(moved.is_empty(), "quiet once since the step, the walk waits the clear span");
+        assert!(
+            moved.is_empty(),
+            "quiet once since the step, the walk waits the clear span"
+        );
         let (moved, _) = hearings(&mut walk, CLEAR_RUN - 2 * CLIMB_RUN, Duration::ZERO, at);
         assert_eq!(moved, [96_000]);
     }
@@ -1117,7 +1280,11 @@ mod tests {
         let mut at = start + ADJUST_COOLDOWN;
         for _ in 0..2 * CLEAR_HEARINGS {
             at += PING_SPACING;
-            assert_eq!(heard(&mut quick, Duration::ZERO, at), None, "a run of clear pongs as close as they come spans too little");
+            assert_eq!(
+                heard(&mut quick, Duration::ZERO, at),
+                None,
+                "a run of clear pongs as close as they come spans too little"
+            );
         }
     }
 
@@ -1142,7 +1309,11 @@ mod tests {
         // after the refusal's short cooldown rather than the full one.
         let at = at + REFUSAL_COOLDOWN;
         assert_eq!(heard(&mut walk, BEHIND_LAG, at), None);
-        assert_eq!(heard(&mut walk, BEHIND_LAG, at + BATCH), Some(30_000), "back to the rate the link bore");
+        assert_eq!(
+            heard(&mut walk, BEHIND_LAG, at + BATCH),
+            Some(30_000),
+            "back to the rate the link bore"
+        );
         // Clear again: up to the cap, halfway to the refused rate, and no further.
         let at = at + BATCH + ADJUST_COOLDOWN;
         assert_eq!(recovery(&mut walk, 2, at), [36_000]);
@@ -1162,7 +1333,11 @@ mod tests {
         let (moved, at) = hearings(&mut walk, CLEAR_RUN, Duration::ZERO, at);
         assert_eq!(moved, [70_000]);
         let at = at + REFUSAL_WINDOW + BATCH;
-        assert_eq!(verdict(&mut walk, BEHIND_LAG, at), Some(46_666), "a third of the rate it held");
+        assert_eq!(
+            verdict(&mut walk, BEHIND_LAG, at),
+            Some(46_666),
+            "a third of the rate it held"
+        );
     }
 
     /// Between clear and behind is a band that is evidence of neither:
@@ -1200,7 +1375,11 @@ mod tests {
         assert!(walk.behind(), "one clear pong is not relief");
         let (moved, at) = hearings(&mut walk, 4, Duration::ZERO, at);
         assert!(moved.is_empty());
-        assert!(walk.behind(), "{:?} of clear pongs is not a second", 4 * BATCH);
+        assert!(
+            walk.behind(),
+            "{:?} of clear pongs is not a second",
+            4 * BATCH
+        );
         let (moved, _) = hearings(&mut walk, 2, Duration::ZERO, at);
         assert!(moved.is_empty(), "no rate came back");
         assert!(!walk.behind());
@@ -1220,7 +1399,10 @@ mod tests {
         walk.dropped();
         assert!(walk.behind());
         assert_eq!(heard(&mut walk, Duration::ZERO, at + BATCH), None);
-        assert!(walk.behind(), "the clear pongs before a drop do not span it");
+        assert!(
+            walk.behind(),
+            "the clear pongs before a drop do not span it"
+        );
         let (moved, _) = hearings(&mut walk, 5, Duration::ZERO, at + BATCH);
         assert!(moved.is_empty());
         assert!(!walk.behind());
@@ -1232,7 +1414,14 @@ mod tests {
     #[test]
     fn every_rate_the_walk_arrives_at_is_one_the_encoder_takes() {
         let start = Instant::now();
-        let mut encoder = Encoder::new(Stream { rate: 48_000, channels: 2 }, BITRATE_MAX).unwrap();
+        let mut encoder = Encoder::new(
+            Stream {
+                rate: 48_000,
+                channels: 2,
+            },
+            BITRATE_MAX,
+        )
+        .unwrap();
         let mut walk = walk(BITRATE_MAX, start);
         let mut at = start;
         let mut rates = Vec::new();

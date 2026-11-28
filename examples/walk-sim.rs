@@ -77,7 +77,10 @@ use sound_opus::{Encoder, Stream};
 
 type Error = Box<dyn std::error::Error>;
 
-const STEREO: Stream = Stream { rate: 48_000, channels: 2 };
+const STEREO: Stream = Stream {
+    rate: 48_000,
+    channels: 2,
+};
 /// A packet's length.
 const PACKET: Duration = Duration::from_millis(20);
 /// An RDP wave buffer, in frames at its own 44.1 kHz.
@@ -105,8 +108,15 @@ struct Link {
 
 impl Link {
     fn rate_at(&self, t: Duration) -> (f64, Option<Duration>) {
-        let i = self.rates.iter().rposition(|(from, _)| *from <= t).unwrap_or(0);
-        (self.rates[i].1, self.rates.get(i + 1).map(|(from, _)| *from))
+        let i = self
+            .rates
+            .iter()
+            .rposition(|(from, _)| *from <= t)
+            .unwrap_or(0);
+        (
+            self.rates[i].1,
+            self.rates.get(i + 1).map(|(from, _)| *from),
+        )
     }
 
     /// When `bytes` handed over at `at` have all crossed.
@@ -160,13 +170,20 @@ struct Socket {
 impl Socket {
     /// How much longer than its round trip the path takes at `t`.
     fn delay_at(&self, t: Duration) -> Duration {
-        self.delays.iter().rev().find(|(from, _)| *from <= t).map_or(Duration::ZERO, |(_, delay)| *delay)
+        self.delays
+            .iter()
+            .rev()
+            .find(|(from, _)| *from <= t)
+            .map_or(Duration::ZERO, |(_, delay)| *delay)
     }
 
     /// When what reaches the hop to the browser at `t` is across it: at
     /// once, or once a blip holding it ends.
     fn reach(&self, t: Duration) -> Duration {
-        self.blips.iter().find(|(from, until)| *from <= t && t < *until).map_or(t, |(_, until)| *until)
+        self.blips
+            .iter()
+            .find(|(from, until)| *from <= t && t < *until)
+            .map_or(t, |(_, until)| *until)
     }
 
     /// Bytes acknowledged by `t`.
@@ -212,7 +229,8 @@ impl Socket {
             exit = self.link.pass(sent, segment);
             // Acknowledgements are cumulative: a segment is never acked before
             // the one ahead of it, even where the path's delay fell between.
-            let acked = (self.reach(exit + self.rtt / 2 + self.delay_at(exit)) + self.rtt / 2).max(self.segments.last().map_or(Duration::ZERO, |s| s.acked));
+            let acked = (self.reach(exit + self.rtt / 2 + self.delay_at(exit)) + self.rtt / 2)
+                .max(self.segments.last().map_or(Duration::ZERO, |s| s.acked));
             self.segments.push(Segment { end, acked });
             self.taken = end;
             left -= segment;
@@ -363,11 +381,16 @@ impl Browser {
             self.stalled += arrived - next;
         }
         let ceiling = arrived + MAX_LEAD;
-        let (start, trim) = if start > ceiling { (ceiling, (start - ceiling).min(PACKET)) } else { (start, Duration::ZERO) };
+        let (start, trim) = if start > ceiling {
+            (ceiling, (start - ceiling).min(PACKET))
+        } else {
+            (start, Duration::ZERO)
+        };
         self.trimmed += trim;
         self.next_at = Some(start + PACKET - trim);
         if trim < PACKET {
-            self.late.push(start.saturating_sub(packet.at + trim).as_secs_f64() * 1e3);
+            self.late
+                .push(start.saturating_sub(packet.at + trim).as_secs_f64() * 1e3);
         }
     }
 }
@@ -397,20 +420,41 @@ fn ms(value: f64) -> Duration {
 /// A recording as the stream the users send, as the bench reads it: 48 kHz
 /// stereo, a mono one on both channels.
 fn recording(path: &str) -> Result<Vec<i16>, Error> {
-    let probe = Command::new("ffprobe").args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0"]).arg(path).output()?;
+    let probe = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=channels",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()?;
     let mix = match String::from_utf8_lossy(&probe.stdout).trim() {
         "1" => "pan=stereo|c0=c0|c1=c0",
         "2" => "anull",
         n => return Err(format!("{path}: {n} channels").into()),
     };
     let output = Command::new("ffmpeg")
-        .args(["-v", "error", "-i", path, "-af", mix, "-ar", "48000", "-ac", "2", "-f", "s16le", "pipe:1"])
+        .args([
+            "-v", "error", "-i", path, "-af", mix, "-ar", "48000", "-ac", "2", "-f", "s16le",
+            "pipe:1",
+        ])
         .stdin(Stdio::null())
         .output()?;
     if !output.status.success() {
         return Err(format!("ffmpeg failed on {path}").into());
     }
-    Ok(output.stdout.as_chunks::<2>().0.iter().map(|&pair| i16::from_le_bytes(pair)).collect())
+    Ok(output
+        .stdout
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| i16::from_le_bytes(pair))
+        .collect())
 }
 
 /// zdesk's test of a wave buffer for silence: every sample within one dither
@@ -427,7 +471,10 @@ fn rates(value: &str) -> Result<Vec<(Duration, f64)>, Error> {
             let (rate, from) = step.split_once('@').unwrap_or((step, "0"));
             let (rate, from) = (rate.parse::<f64>()?, from.parse::<f64>()?);
             if !(rate.is_finite() && rate > 0.0 && from.is_finite() && from >= 0.0) {
-                return Err(format!("--link step {step}: a rate above zero and a time of zero or more").into());
+                return Err(format!(
+                    "--link step {step}: a rate above zero and a time of zero or more"
+                )
+                .into());
             }
             Ok((Duration::from_secs_f64(from), rate * 1e3 / 8.0))
         })
@@ -457,7 +504,8 @@ fn json(s: &str) -> String {
 fn main() -> Result<(), Error> {
     let mut path = None;
     let mut link_arg = "1000".to_string();
-    let (mut rtt, mut jitter, mut queue, mut sndbuf, mut hop, mut hop_link) = (40.0, 0.0, 100.0, 85.0, 1.0, 1000.0);
+    let (mut rtt, mut jitter, mut queue, mut sndbuf, mut hop, mut hop_link) =
+        (40.0, 0.0, 100.0, 85.0, 1.0, 1000.0);
     let (mut rdp, mut passed_lag, mut held) = (true, false, false);
     let (mut ceiling, mut secs, mut pause) = (192.0, None, None);
     let mut batch_below = (64_000u32, Duration::from_millis(60));
@@ -488,7 +536,10 @@ fn main() -> Result<(), Error> {
             "--burst" => {
                 for step in value()?.split(',') {
                     let (kb, at) = step.split_once('@').ok_or("--burst KB@SECS")?;
-                    bursts.push((Duration::from_secs_f64(number(&arg, at)?), (number(&arg, kb)? * 1e3) as u64));
+                    bursts.push((
+                        Duration::from_secs_f64(number(&arg, at)?),
+                        (number(&arg, kb)? * 1e3) as u64,
+                    ));
                 }
                 bursts.sort();
             }
@@ -530,13 +581,21 @@ fn main() -> Result<(), Error> {
     }
     let frames = pcm.len() / 2;
 
-    let name = path.rsplit('/').next().unwrap().trim_end_matches(".wav").to_string();
+    let name = path
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .trim_end_matches(".wav")
+        .to_string();
     let (rtt, hop) = (ms(rtt), ms(hop));
     let delays = delay_arg
         .split(',')
         .map(|step| {
             let (delay, from) = step.split_once('@').unwrap_or((step, "0"));
-            Ok((Duration::from_secs_f64(number("--delay", from)?), ms(number("--delay", delay)?)))
+            Ok((
+                Duration::from_secs_f64(number("--delay", from)?),
+                ms(number("--delay", delay)?),
+            ))
         })
         .collect::<Result<Vec<_>, Error>>()?;
     if delays.windows(2).any(|pair| pair[1].0 < pair[0].0) {
@@ -554,8 +613,23 @@ fn main() -> Result<(), Error> {
     if blips.windows(2).any(|pair| pair[1].0 < pair[0].1) {
         return Err("--blip steps go in order of their times, one ended before the next".into());
     }
-    let mut socket = Socket { link: Link { rates: rates(&link_arg)?, free: Duration::ZERO }, rtt, queue: ms(queue), sndbuf: (sndbuf * 1e3) as u64, segments: Vec::new(), taken: 0, delays, blips };
-    let mut hop_wire = Link { rates: vec![(Duration::ZERO, hop_link * 1e6 / 8.0)], free: Duration::ZERO };
+    let mut socket = Socket {
+        link: Link {
+            rates: rates(&link_arg)?,
+            free: Duration::ZERO,
+        },
+        rtt,
+        queue: ms(queue),
+        sndbuf: (sndbuf * 1e3) as u64,
+        segments: Vec::new(),
+        taken: 0,
+        delays,
+        blips,
+    };
+    let mut hop_wire = Link {
+        rates: vec![(Duration::ZERO, hop_link * 1e6 / 8.0)],
+        free: Duration::ZERO,
+    };
     let mut seed = 0x2545_f491_4f6c_dd1du64;
     // Up to `--jitter` more on the way to the browser, at random.
     let mut wobble = move || {
@@ -584,7 +658,13 @@ fn main() -> Result<(), Error> {
     // The one encoder: the gateway's for RDP, wlshare's for its units.
     let mut encoder = Encoder::new(STEREO, ceiling)?;
     let mut coded_at = ceiling;
-    let mut broadcast = Broadcast { queue: VecDeque::new(), tell: rdp || passed_lag, dropped: Duration::ZERO, gaps: 0, joined: true };
+    let mut broadcast = Broadcast {
+        queue: VecDeque::new(),
+        tell: rdp || passed_lag,
+        dropped: Duration::ZERO,
+        gaps: 0,
+        joined: true,
+    };
     // Units on their way over the hop to the gateway.
     let mut on_hop: VecDeque<(Duration, Packet)> = VecDeque::new();
     let mut channel: VecDeque<Vec<Packet>> = VecDeque::new();
@@ -610,7 +690,11 @@ fn main() -> Result<(), Error> {
     // a wlshare unit when its block is.
     let wave_end = |k: u64| ((k + 1) * WAVE_FRAMES * 48_000 / 44_100) as usize;
     let source_at = |k: u64| -> Option<Duration> {
-        let end = if rdp { wave_end(k) } else { (k as usize + 1) * 960 };
+        let end = if rdp {
+            wave_end(k)
+        } else {
+            (k as usize + 1) * 960
+        };
         (end <= frames).then(|| Duration::from_secs_f64(end as f64 / 48_000.0))
     };
     let mut produced = 0u64;
@@ -628,20 +712,36 @@ fn main() -> Result<(), Error> {
             if walking.walk.skipping() && walking.ping(base + at) {
                 pings += 1;
                 let (taken, exit) = socket.write(at, PING_BYTES);
-                browser.arrived = browser.arrived.max(socket.reach(exit + rtt / 2 + socket.delay_at(exit) + wobble()));
+                browser.arrived = browser
+                    .arrived
+                    .max(socket.reach(exit + rtt / 2 + socket.delay_at(exit) + wobble()));
                 pong = Some(browser.arrived + rtt / 2);
                 writing = Some(taken);
             }
         }
-        if walking.walk.next_tick().is_some_and(|due| due <= base + now) {
+        if walking
+            .walk
+            .next_tick()
+            .is_some_and(|due| due <= base + now)
+        {
             let moved = walking.walk().tick(base + now);
             walking.heard(moved, now);
         }
         // The source.
         while source_at(produced).is_some_and(|at| at <= now) {
             if rdp {
-                let from = if produced == 0 { 0 } else { wave_end(produced - 1) };
-                broadcast.push(Input::Wave { from, to: wave_end(produced) }, &mut walking);
+                let from = if produced == 0 {
+                    0
+                } else {
+                    wave_end(produced - 1)
+                };
+                broadcast.push(
+                    Input::Wave {
+                        from,
+                        to: wave_end(produced),
+                    },
+                    &mut walking,
+                );
             } else {
                 let at = PACKET * (produced as u32 + 1);
                 while walking.asks.front().is_some_and(|(t, _)| *t <= at) {
@@ -661,7 +761,15 @@ fn main() -> Result<(), Error> {
                     hop_wire.pass(t, bytes);
                 }
                 let arrived = hop_wire.pass(at, out.len() as u64 + 8) + hop / 2;
-                on_hop.push_back((arrived, Packet { bytes: out.len(), rate: coded_at, at: at - PACKET, joined: true }));
+                on_hop.push_back((
+                    arrived,
+                    Packet {
+                        bytes: out.len(),
+                        rate: coded_at,
+                        at: at - PACKET,
+                        joined: true,
+                    },
+                ));
             }
             produced += 1;
         }
@@ -683,14 +791,19 @@ fn main() -> Result<(), Error> {
                 if walking.ping(base + at) {
                     pings += 1;
                     let (taken, exit) = socket.write(at, PING_BYTES);
-                    browser.arrived = browser.arrived.max(socket.reach(exit + rtt / 2 + socket.delay_at(exit) + wobble()));
+                    browser.arrived = browser
+                        .arrived
+                        .max(socket.reach(exit + rtt / 2 + socket.delay_at(exit) + wobble()));
                     pong = Some(browser.arrived + rtt / 2);
                     at = taken;
                 }
-                let bytes = 4 + packets.iter().map(|p| 2 + p.bytes as u64).sum::<u64>() + MESSAGE_OVERHEAD;
+                let bytes =
+                    4 + packets.iter().map(|p| 2 + p.bytes as u64).sum::<u64>() + MESSAGE_OVERHEAD;
                 let (taken, exit) = socket.write(at, bytes);
                 writing = Some(taken);
-                browser.arrived = browser.arrived.max(socket.reach(exit + rtt / 2 + socket.delay_at(exit) + wobble()));
+                browser.arrived = browser
+                    .arrived
+                    .max(socket.reach(exit + rtt / 2 + socket.delay_at(exit) + wobble()));
                 for packet in &packets {
                     browser.play(browser.arrived, packet);
                 }
@@ -707,7 +820,11 @@ fn main() -> Result<(), Error> {
                     )?;
                 }
                 if let Some((since, batch)) = pump.take() {
-                    walking.walk().sent(now - since, batch.len() as u32, batch.iter().map(|p| p.bytes).sum());
+                    walking.walk().sent(
+                        now - since,
+                        batch.len() as u32,
+                        batch.iter().map(|p| p.bytes).sum(),
+                    );
                     channel.push_back(batch);
                 }
             }
@@ -736,7 +853,12 @@ fn main() -> Result<(), Error> {
                                     out.clear();
                                     encoder.encode(&pcm[k * 1920..(k + 1) * 1920], &mut out)?;
                                     rates_coded.push(f64::from(coded_at) / 1e3);
-                                    batch.push(Packet { bytes: out.len(), rate: coded_at, at: PACKET * k as u32, joined: broadcast.joined });
+                                    batch.push(Packet {
+                                        bytes: out.len(),
+                                        rate: coded_at,
+                                        at: PACKET * k as u32,
+                                        joined: broadcast.joined,
+                                    });
                                     broadcast.joined = true;
                                 }
                             }
@@ -747,7 +869,9 @@ fn main() -> Result<(), Error> {
                             let (_, held) = holding.get_or_insert_with(|| (now, Vec::new()));
                             held.push(unit);
                             while let Some(Input::Unit(_)) = broadcast.queue.front() {
-                                let Some(Input::Unit(unit)) = broadcast.queue.pop_front() else { unreachable!() };
+                                let Some(Input::Unit(unit)) = broadcast.queue.pop_front() else {
+                                    unreachable!()
+                                };
                                 held.push(unit);
                             }
                         }
@@ -758,7 +882,9 @@ fn main() -> Result<(), Error> {
             // come to enough sound, or the first has waited that long.
             if pump.is_none()
                 && holding.as_ref().is_some_and(|(since, held)| {
-                    walking.desired > batch_below.0 || PACKET * held.len() as u32 >= batch_below.1 || now >= *since + batch_below.1
+                    walking.desired > batch_below.0
+                        || PACKET * held.len() as u32 >= batch_below.1
+                        || now >= *since + batch_below.1
                 })
             {
                 progress = true;
@@ -766,7 +892,11 @@ fn main() -> Result<(), Error> {
             }
             if !batch.is_empty() {
                 if channel.len() < CHANNEL_DEPTH {
-                    walking.walk().sent(Duration::ZERO, batch.len() as u32, batch.iter().map(|p| p.bytes).sum());
+                    walking.walk().sent(
+                        Duration::ZERO,
+                        batch.len() as u32,
+                        batch.iter().map(|p| p.bytes).sum(),
+                    );
                     channel.push_back(batch);
                 } else {
                     pump = Some((now, batch));
@@ -785,19 +915,44 @@ fn main() -> Result<(), Error> {
             _ => {}
         }
         // The next thing to happen.
-        let due = walking.walk.next_tick().map(|due| due.saturating_duration_since(base));
+        let due = walking
+            .walk
+            .next_tick()
+            .map(|due| due.saturating_duration_since(base));
         let flush = holding.as_ref().map(|(since, _)| *since + batch_below.1);
-        let next = [source_at(produced), on_hop.front().map(|(t, _)| *t), writing, pong, due, flush].into_iter().flatten().filter(|t| *t > now).min();
+        let next = [
+            source_at(produced),
+            on_hop.front().map(|(t, _)| *t),
+            writing,
+            pong,
+            due,
+            flush,
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|t| *t > now)
+        .min();
         match next {
             Some(t) => now = t,
-            None if broadcast.queue.is_empty() && channel.is_empty() && pump.is_none() && holding.is_none() => break,
+            None if broadcast.queue.is_empty()
+                && channel.is_empty()
+                && pump.is_none()
+                && holding.is_none() =>
+            {
+                break;
+            }
             None => return Err("the simulation stalled with sound still queued".into()),
         }
     }
     if let Some(since) = behind_since {
         behind_for += now - since;
     }
-    let path = walking.path.iter().map(|(t, rate)| format!("{}@{:.1}", rate / 1000, t.as_secs_f64())).collect::<Vec<_>>().join(" ");
+    let path = walking
+        .path
+        .iter()
+        .map(|(t, rate)| format!("{}@{:.1}", rate / 1000, t.as_secs_f64()))
+        .collect::<Vec<_>>()
+        .join(" ");
     println!(
         "{{\"case\":{},\"recording\":{},\"source\":\"{}\",\"link\":\"{link_arg}\",\"rtt\":{},\"jitter\":{},\"queue\":{},\"delay\":\"{delay_arg}\",\"blip\":\"{blip_arg}\",\"sndbuf\":{sndbuf},\"passed_lag\":{passed_lag},\"batch_below\":[{},{}],\"held\":{held},\"ceiling\":{},\"pause\":{},\"secs\":{:.1},\
 \"rate_mean\":{:.1},\"rate_p10\":{:.0},\"late_p50\":{:.0},\"late_p95\":{:.0},\"late_max\":{:.0},\"heard\":{:.2},\"dropped\":{:.2},\"gaps\":{},\"skipped\":{:.2},\"trimmed\":{:.2},\"shed\":{:.2},\"stalls\":{},\"stalled\":{:.2},\"behind\":{:.2},\"pings\":{pings},\"moves\":{},\"downs\":{},\"first_down\":{},\"path\":{}}}",
@@ -828,9 +983,10 @@ fn main() -> Result<(), Error> {
         behind_for.as_secs_f64(),
         walking.moves,
         walking.downs,
-        walking.first_down.map_or("null".into(), |t| format!("{:.2}", t.as_secs_f64())),
+        walking
+            .first_down
+            .map_or("null".into(), |t| format!("{:.2}", t.as_secs_f64())),
         json(&path),
     );
     Ok(())
 }
-

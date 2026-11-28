@@ -65,7 +65,10 @@ use std::time::Instant;
 use opus::{Application, Bitrate, Channels};
 use sound_opus::{Encoder, MAX_PACKET, Stream};
 
-const STEREO: Stream = Stream { rate: 48_000, channels: 2 };
+const STEREO: Stream = Stream {
+    rate: 48_000,
+    channels: 2,
+};
 
 /// The rates, in kbit/s, of a run that names none: the walk's floor up to
 /// zdesk's ceiling.
@@ -80,8 +83,9 @@ const HOP: usize = N / 2;
 /// The edges of the critical bands, Zwicker's, in Hz, to 20 kHz, where
 /// fullband Opus stops.
 const EDGES: [f64; 26] = [
-    0.0, 100.0, 200.0, 300.0, 400.0, 510.0, 630.0, 770.0, 920.0, 1080.0, 1270.0, 1480.0, 1720.0, 2000.0, 2320.0, 2700.0, 3150.0, 3700.0, 4400.0, 5300.0, 6400.0, 7700.0,
-    9500.0, 12000.0, 15500.0, 20000.0,
+    0.0, 100.0, 200.0, 300.0, 400.0, 510.0, 630.0, 770.0, 920.0, 1080.0, 1270.0, 1480.0, 1720.0,
+    2000.0, 2320.0, 2700.0, 3150.0, 3700.0, 4400.0, 5300.0, 6400.0, 7700.0, 9500.0, 12000.0,
+    15500.0, 20000.0,
 ];
 const BANDS: usize = EDGES.len() - 1;
 
@@ -126,7 +130,8 @@ fn signal(blocks: usize, kind: &str) -> Vec<i16> {
                 let mut l = 0.0;
                 for (k, f) in [220.0, 277.18, 329.63].iter().enumerate() {
                     for h in 1..=5 {
-                        l += (0.3 / (h as f64 * (k + 1) as f64)) * (t * f * vib * h as f64 * TAU).sin();
+                        l += (0.3 / (h as f64 * (k + 1) as f64))
+                            * (t * f * vib * h as f64 * TAU).sin();
                     }
                 }
                 let bass = 0.2 * (t * 55.0 * TAU).sin();
@@ -178,13 +183,26 @@ struct Setting {
 
 impl Setting {
     /// What the crate sets, which the harness checks before it measures.
-    const CRATE: Setting = Setting { complexity: 10, lowdelay: false, vbr: Vbr::Constrained };
+    const CRATE: Setting = Setting {
+        complexity: 10,
+        lowdelay: false,
+        vbr: Vbr::Constrained,
+    };
 
     fn parse(text: &str) -> Setting {
-        let bad = || panic!("{text}: a setting is `crate` or c<0-10>-<audio|lowdelay>-<cvbr|vbr|cbr>");
+        let bad =
+            || panic!("{text}: a setting is `crate` or c<0-10>-<audio|lowdelay>-<cvbr|vbr|cbr>");
         let mut words = text.split('-');
-        let (Some(c), Some(application), Some(vbr), None) = (words.next(), words.next(), words.next(), words.next()) else { bad() };
-        let complexity = c.strip_prefix('c').and_then(|n| n.parse().ok()).filter(|n| (0..=10).contains(n)).unwrap_or_else(|| bad());
+        let (Some(c), Some(application), Some(vbr), None) =
+            (words.next(), words.next(), words.next(), words.next())
+        else {
+            bad()
+        };
+        let complexity = c
+            .strip_prefix('c')
+            .and_then(|n| n.parse().ok())
+            .filter(|n| (0..=10).contains(n))
+            .unwrap_or_else(|| bad());
         let lowdelay = match application {
             "audio" => false,
             "lowdelay" => true,
@@ -196,7 +214,11 @@ impl Setting {
             "cbr" => Vbr::Constant,
             _ => bad(),
         };
-        Setting { complexity, lowdelay, vbr }
+        Setting {
+            complexity,
+            lowdelay,
+            vbr,
+        }
     }
 
     fn name(&self) -> String {
@@ -219,11 +241,19 @@ enum Coder {
 impl Coder {
     fn new(setting: Option<Setting>, kbit: u32) -> Coder {
         let bitrate = kbit * 1000;
-        let Some(setting) = setting else { return Coder::Crate(Encoder::new(STEREO, bitrate).unwrap()) };
-        let application = if setting.lowdelay { Application::LowDelay } else { Application::Audio };
+        let Some(setting) = setting else {
+            return Coder::Crate(Encoder::new(STEREO, bitrate).unwrap());
+        };
+        let application = if setting.lowdelay {
+            Application::LowDelay
+        } else {
+            Application::Audio
+        };
         let mut encoder = opus::Encoder::new(STEREO.rate, Channels::Stereo, application).unwrap();
         encoder.set_vbr(setting.vbr != Vbr::Constant).unwrap();
-        encoder.set_vbr_constraint(setting.vbr == Vbr::Constrained).unwrap();
+        encoder
+            .set_vbr_constraint(setting.vbr == Vbr::Constrained)
+            .unwrap();
         encoder.set_bitrate(Bitrate::Bits(bitrate as i32)).unwrap();
         encoder.set_complexity(setting.complexity).unwrap();
         Coder::Raw(encoder, Box::new([0; MAX_PACKET]))
@@ -254,12 +284,20 @@ impl Coder {
 fn check_crate() {
     let pcm = signal(50, "music");
     for kbit in [32, 96, 320] {
-        let (mut ours, mut theirs) = (Coder::new(Some(Setting::CRATE), kbit), Coder::new(None, kbit));
+        let (mut ours, mut theirs) = (
+            Coder::new(Some(Setting::CRATE), kbit),
+            Coder::new(None, kbit),
+        );
         for block in pcm.chunks_exact(STEREO.samples()) {
             let (mut a, mut b) = (Vec::new(), Vec::new());
             ours.encode(block, &mut a);
             theirs.encode(block, &mut b);
-            assert_eq!(a, b, "the harness's {} is not the crate's encoder at {kbit} kbit/s", Setting::CRATE.name());
+            assert_eq!(
+                a,
+                b,
+                "the harness's {} is not the crate's encoder at {kbit} kbit/s",
+                Setting::CRATE.name()
+            );
         }
     }
 }
@@ -279,7 +317,13 @@ struct Measured {
 /// blocks, each block timed on its own after one pass to warm up, whose
 /// packets every pass is checked against. A pass runs for `least_ms` at the
 /// least, so a short sound is timed long enough.
-fn measure(setting: Option<Setting>, kbit: u32, pcm: &[i16], passes: usize, least_ms: u128) -> Measured {
+fn measure(
+    setting: Option<Setting>,
+    kbit: u32,
+    pcm: &[i16],
+    passes: usize,
+    least_ms: u128,
+) -> Measured {
     let samples = STEREO.samples();
     let blocks = pcm.len() / samples;
     let mut coder = Coder::new(setting, kbit);
@@ -301,7 +345,11 @@ fn measure(setting: Option<Setting>, kbit: u32, pcm: &[i16], passes: usize, leas
         let (mut sum, mut done, mut p, mut w) = (0.0, 0, f64::INFINITY, f64::INFINITY);
         while done == 0 || start.elapsed().as_millis() < least_ms {
             let mut coder = Coder::new(setting, kbit);
-            for ((block, time), packet) in pcm.chunks_exact(samples).zip(times.iter_mut()).zip(&packets) {
+            for ((block, time), packet) in pcm
+                .chunks_exact(samples)
+                .zip(times.iter_mut())
+                .zip(&packets)
+            {
                 // Each block into an empty buffer, as the warm-up coded it.
                 out.clear();
                 let start = Instant::now();
@@ -323,8 +371,17 @@ fn measure(setting: Option<Setting>, kbit: u32, pcm: &[i16], passes: usize, leas
         p99 = p99.min(p);
         worst = worst.min(w);
     }
-    let worst_at = (0..blocks).max_by(|&a, &b| least[a].total_cmp(&least[b])).unwrap_or(0);
-    Measured { us: mean, p99, worst, worst_at, packets, lookahead }
+    let worst_at = (0..blocks)
+        .max_by(|&a, &b| least[a].total_cmp(&least[b]))
+        .unwrap_or(0);
+    Measured {
+        us: mean,
+        p99,
+        worst,
+        worst_at,
+        packets,
+        lookahead,
+    }
 }
 
 /// The packets' sizes and what their tables of contents say, as a line's
@@ -348,11 +405,15 @@ fn sizes(packets: &[Vec<u8>]) -> String {
     // RFC 6716's table of contents: the configuration in the top five bits,
     // 0-11 SILK, 12-15 hybrid, 16-31 CELT, each fullband at the top of its
     // run; the stereo flag under it.
-    let share = |test: &dyn Fn(u8) -> bool| packets.iter().filter(|p| test(p[0])).count() as f64 / packets.len() as f64;
+    let share = |test: &dyn Fn(u8) -> bool| {
+        packets.iter().filter(|p| test(p[0])).count() as f64 / packets.len() as f64
+    };
     let fb = share(&|toc| matches!(toc >> 3, 14 | 15 | 28..=31));
     let celt = share(&|toc| toc >> 3 >= 16);
     let stereo = share(&|toc| toc & 4 != 0);
-    format!("\"bytes\":{mean:.1},\"p99_bytes\":{p99},\"max_bytes\":{max},\"peak_kbit\":{peak_kbit:.1},\"fb\":{fb:.3},\"celt\":{celt:.3},\"stereo\":{stereo:.3}")
+    format!(
+        "\"bytes\":{mean:.1},\"p99_bytes\":{p99},\"max_bytes\":{max},\"peak_kbit\":{peak_kbit:.1},\"fb\":{fb:.3},\"celt\":{celt:.3},\"stereo\":{stereo:.3}"
+    )
 }
 
 /// A radix-2 FFT of `N` points, with the Hann window the spectra are taken
@@ -371,17 +432,41 @@ struct Fft {
 impl Fft {
     fn new() -> Fft {
         let bits = N.trailing_zeros();
-        let reversed = (0..N).map(|i| i.reverse_bits() >> (usize::BITS - bits)).collect();
-        let (cos, sin) = (0..N / 2).map(|k| (-TAU * k as f64 / N as f64).sin_cos()).map(|(s, c)| (c, s)).unzip();
-        let window = (0..N).map(|i| 0.5 - 0.5 * (TAU * i as f64 / N as f64).cos()).collect();
+        let reversed = (0..N)
+            .map(|i| i.reverse_bits() >> (usize::BITS - bits))
+            .collect();
+        let (cos, sin) = (0..N / 2)
+            .map(|k| (-TAU * k as f64 / N as f64).sin_cos())
+            .map(|(s, c)| (c, s))
+            .unzip();
+        let window = (0..N)
+            .map(|i| 0.5 - 0.5 * (TAU * i as f64 / N as f64).cos())
+            .collect();
         let hz = f64::from(STEREO.rate) / N as f64;
         // The bin at 0 Hz is no band's: an offset is not sound.
-        let band: Vec<Option<usize>> = (0..=N / 2).map(|k| if k == 0 { None } else { EDGES.windows(2).position(|e| (e[0]..e[1]).contains(&(k as f64 * hz))) }).collect();
+        let band: Vec<Option<usize>> = (0..=N / 2)
+            .map(|k| {
+                if k == 0 {
+                    None
+                } else {
+                    EDGES
+                        .windows(2)
+                        .position(|e| (e[0]..e[1]).contains(&(k as f64 * hz)))
+                }
+            })
+            .collect();
         let mut floor = [0.0; BANDS];
         for b in band.iter().flatten() {
             floor[*b] += FLOOR_BIN;
         }
-        Fft { reversed, cos, sin, window, band, floor }
+        Fft {
+            reversed,
+            cos,
+            sin,
+            window,
+            band,
+            floor,
+        }
     }
 
     fn transform(&self, re: &mut [f64], im: &mut [f64]) {
@@ -449,14 +534,23 @@ impl Fft {
                 }
                 // A side 30 dB under the channels is a mono recording's noise,
                 // not a stereo image.
-                Frame { power, loud: all / (2 * N) as f64 > LOUD, side_loud: side / N as f64 > LOUD && side > SIDE * all / 2.0 }
+                Frame {
+                    power,
+                    loud: all / (2 * N) as f64 > LOUD,
+                    side_loud: side / N as f64 > LOUD && side > SIDE * all / 2.0,
+                }
             })
             .collect()
     }
 
     /// The log-spectral distance in dB between two frames' bands.
     fn lsd(&self, a: &[f64; BANDS], b: &[f64; BANDS]) -> f64 {
-        let sum: f64 = a.iter().zip(b).zip(&self.floor).map(|((a, b), floor)| (10.0 * ((a + floor) / (b + floor)).log10()).powi(2)).sum();
+        let sum: f64 = a
+            .iter()
+            .zip(b)
+            .zip(&self.floor)
+            .map(|((a, b), floor)| (10.0 * ((a + floor) / (b + floor)).log10()).powi(2))
+            .sum();
         (sum / BANDS as f64).sqrt()
     }
 }
@@ -490,23 +584,51 @@ fn block_snr(pcm: &[i16], decoded: &[i16], block: usize, offset: usize) -> Optio
     let (ours, theirs) = (means(source), means(decoded));
     let (mut signal, mut noise) = (0.0, 0.0);
     for (i, (&s, &d)) in source.iter().zip(decoded).enumerate() {
-        let (s, d) = (f64::from(s) / 32_768.0 - ours[i % 2], f64::from(d) / 32_768.0 - theirs[i % 2]);
+        let (s, d) = (
+            f64::from(s) / 32_768.0 - ours[i % 2],
+            f64::from(d) / 32_768.0 - theirs[i % 2],
+        );
         signal += s * s;
         noise += (s - d) * (s - d);
     }
-    (signal / samples as f64 > LOUD).then(|| if noise == 0.0 { 60.0 } else { (10.0 * (signal / noise).log10()).clamp(-10.0, 60.0) })
+    (signal / samples as f64 > LOUD).then(|| {
+        if noise == 0.0 {
+            60.0
+        } else {
+            (10.0 * (signal / noise).log10()).clamp(-10.0, 60.0)
+        }
+    })
 }
 
 /// `lsd`, `lsd_side` and `segsnr` of `decoded`, every sample the decoder
 /// made of `packets`, against `pcm`, the sound that went in, as a line's JSON
 /// members.
-fn quality(fft: &Fft, source: &[Frame], pcm: &[i16], packets: &[Vec<u8>], decoded: &[i16], lookahead: usize) -> String {
-    let mean = |values: Vec<f64>| if values.is_empty() { "null".to_owned() } else { format!("{:.3}", values.iter().sum::<f64>() / values.len() as f64) };
+fn quality(
+    fft: &Fft,
+    source: &[Frame],
+    pcm: &[i16],
+    packets: &[Vec<u8>],
+    decoded: &[i16],
+    lookahead: usize,
+) -> String {
+    let mean = |values: Vec<f64>| {
+        if values.is_empty() {
+            "null".to_owned()
+        } else {
+            format!("{:.3}", values.iter().sum::<f64>() / values.len() as f64)
+        }
+    };
     // The spectra's frames are long enough that the lookahead aligns them.
     let theirs = fft.spectra(&decoded[lookahead * 2..]);
     let pairs = || source.iter().zip(&theirs);
-    let lsd = pairs().filter(|(s, _)| s.loud).map(|(s, d)| (fft.lsd(&s.power[0], &d.power[0]) + fft.lsd(&s.power[1], &d.power[1])) / 2.0).collect();
-    let lsd_side = pairs().filter(|(s, _)| s.side_loud).map(|(s, d)| fft.lsd(&s.power[2], &d.power[2])).collect();
+    let lsd = pairs()
+        .filter(|(s, _)| s.loud)
+        .map(|(s, d)| (fft.lsd(&s.power[0], &d.power[0]) + fft.lsd(&s.power[1], &d.power[1])) / 2.0)
+        .collect();
+    let lsd_side = pairs()
+        .filter(|(s, _)| s.side_loud)
+        .map(|(s, d)| fft.lsd(&s.power[2], &d.power[2]))
+        .collect();
     // A waveform's are not: FFmpeg's decoder puts the sound of a SILK or
     // hybrid packet three or four samples before where it puts a CELT
     // packet's, which libopus's own decoder does not. So the blocks of each
@@ -517,12 +639,31 @@ fn quality(fft: &Fft, source: &[Frame], pcm: &[i16], packets: &[Vec<u8>], decode
     let celt: Vec<bool> = packets.iter().map(|p| p[0] >> 3 >= 16).collect();
     let near = lookahead.saturating_sub(16)..=lookahead + 4;
     let best = |mode: bool| {
-        let score = |offset: usize| (0..blocks).step_by(8).filter(|&b| celt[b] == mode).filter_map(|b| block_snr(pcm, decoded, b, offset)).sum::<f64>();
-        near.clone().max_by(|&a, &b| score(a).total_cmp(&score(b)).then(b.abs_diff(lookahead).cmp(&a.abs_diff(lookahead)))).unwrap()
+        let score = |offset: usize| {
+            (0..blocks)
+                .step_by(8)
+                .filter(|&b| celt[b] == mode)
+                .filter_map(|b| block_snr(pcm, decoded, b, offset))
+                .sum::<f64>()
+        };
+        near.clone()
+            .max_by(|&a, &b| {
+                score(a)
+                    .total_cmp(&score(b))
+                    .then(b.abs_diff(lookahead).cmp(&a.abs_diff(lookahead)))
+            })
+            .unwrap()
     };
     let offsets = [best(false), best(true)];
-    let segsnr = (0..blocks).filter_map(|b| block_snr(pcm, decoded, b, offsets[usize::from(celt[b])])).collect();
-    format!("\"lsd\":{},\"lsd_side\":{},\"segsnr\":{}", mean(lsd), mean(lsd_side), mean(segsnr))
+    let segsnr = (0..blocks)
+        .filter_map(|b| block_snr(pcm, decoded, b, offsets[usize::from(celt[b])]))
+        .collect();
+    format!(
+        "\"lsd\":{},\"lsd_side\":{},\"segsnr\":{}",
+        mean(lsd),
+        mean(lsd_side),
+        mean(segsnr)
+    )
 }
 
 /// One Ogg page holding `packet` whole, as RFC 3533 lays a page out, as the
@@ -543,7 +684,11 @@ fn page(kind: u8, granule: u64, sequence: u32, packet: &[u8]) -> Vec<u8> {
     for &byte in &page {
         crc ^= u32::from(byte) << 24;
         for _ in 0..8 {
-            crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
+            crc = if crc & 0x8000_0000 != 0 {
+                (crc << 1) ^ 0x04c1_1db7
+            } else {
+                crc << 1
+            };
         }
     }
     page[22..26].copy_from_slice(&crc.to_le_bytes());
@@ -571,7 +716,11 @@ fn ffmpeg(before: &[&str], input: &str, after: &[&str], stdin: Option<Vec<u8>>) 
         .args(["-i", input])
         .args(after)
         .args(["-f", "s16le", "pipe:1"])
-        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .spawn()
         .expect("the bench decodes with ffmpeg, which must be installed");
@@ -584,7 +733,13 @@ fn ffmpeg(before: &[&str], input: &str, after: &[&str], stdin: Option<Vec<u8>>) 
         writer.join().unwrap().unwrap();
     }
     assert!(output.status.success(), "ffmpeg failed on {input}");
-    output.stdout.as_chunks::<2>().0.iter().map(|&pair| i16::from_le_bytes(pair)).collect()
+    output
+        .stdout
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| i16::from_le_bytes(pair))
+        .collect()
 }
 
 /// Decode with FFmpeg's own Opus decoder, which shares nothing with libopus,
@@ -592,33 +747,68 @@ fn ffmpeg(before: &[&str], input: &str, after: &[&str], stdin: Option<Vec<u8>>) 
 fn decode(packets: &[Vec<u8>]) -> Vec<i16> {
     // `-c:a opus` before the input names the decoder: FFmpeg's, not its
     // wrapper around libopus.
-    let decoded = ffmpeg(&["-c:a", "opus"], "pipe:0", &["-ar", "48000", "-ac", "2"], Some(ogg(packets, 0)));
-    assert_eq!(decoded.len(), packets.len() * STEREO.samples(), "every packet is twenty milliseconds");
+    let decoded = ffmpeg(
+        &["-c:a", "opus"],
+        "pipe:0",
+        &["-ar", "48000", "-ac", "2"],
+        Some(ogg(packets, 0)),
+    );
+    assert_eq!(
+        decoded.len(),
+        packets.len() * STEREO.samples(),
+        "every packet is twenty milliseconds"
+    );
     decoded
 }
 
 /// A recording as the stream the users send, in whole blocks: 48 kHz, and a
 /// mono one on both channels at its own level, as a desktop plays it.
 fn recording(path: &Path) -> Vec<i16> {
-    let probe = Command::new("ffprobe").args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0"]).arg(path).output().unwrap();
-    let channels: u32 = String::from_utf8_lossy(&probe.stdout).trim().parse().unwrap_or_else(|_| panic!("{}: no channels", path.display()));
+    let probe = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=channels",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .unwrap();
+    let channels: u32 = String::from_utf8_lossy(&probe.stdout)
+        .trim()
+        .parse()
+        .unwrap_or_else(|_| panic!("{}: no channels", path.display()));
     let mix = match channels {
         1 => "pan=stereo|c0=c0|c1=c0",
         2 => "anull",
         n => panic!("{}: {n} channels", path.display()),
     };
-    let mut pcm = ffmpeg(&[], &path.to_string_lossy(), &["-af", mix, "-ar", "48000", "-ac", "2"], None);
+    let mut pcm = ffmpeg(
+        &[],
+        &path.to_string_lossy(),
+        &["-af", mix, "-ar", "48000", "-ac", "2"],
+        None,
+    );
     pcm.truncate(pcm.len() / STEREO.samples() * STEREO.samples());
     pcm
 }
 
 fn wavs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             wavs(&path, out);
-        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
+        } else if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+        {
             out.push(path);
         }
     }
@@ -660,12 +850,32 @@ impl Grid {
                 let start = Instant::now();
                 let measured = measure(setting, kbit, pcm, passes, least_ms);
                 let decoded = decode(&measured.packets);
-                let quality = quality(fft, &source, pcm, &measured.packets, &decoded, measured.lookahead);
+                let quality = quality(
+                    fft,
+                    &source,
+                    pcm,
+                    &measured.packets,
+                    &decoded,
+                    measured.lookahead,
+                );
                 if let Some(dir) = &self.keep {
                     let dir = dir.join(format!("{setting_name}-{kbit}"));
                     std::fs::create_dir_all(&dir).unwrap();
-                    let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' { c } else { '_' }).collect();
-                    std::fs::write(dir.join(format!("{file}.opus")), ogg(&measured.packets, measured.lookahead as u16)).unwrap();
+                    let file: String = name
+                        .chars()
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() || c == '-' || c == '.' {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    std::fs::write(
+                        dir.join(format!("{file}.opus")),
+                        ogg(&measured.packets, measured.lookahead as u16),
+                    )
+                    .unwrap();
                 }
                 println!(
                     "{{\"setting\":{},\"kbit\":{kbit},{what}:{},\"seconds\":{:.1},\"lookahead\":{},\"us\":{:.2},\"p99\":{:.2},\"worst\":{:.2},\"worst_at\":{},{},{quality}}}",
@@ -687,21 +897,50 @@ impl Grid {
 }
 
 fn main() {
-    let list = |var: &str| std::env::var(var).ok().map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect::<Vec<_>>());
-    let rates: Vec<u32> = list("RATES").map_or_else(|| RATES.to_vec(), |r| r.iter().map(|k| k.parse().expect("RATES are kbit/s")).collect());
-    let settings: Vec<Option<Setting>> = list("SETTINGS").unwrap_or_else(|| vec!["crate".to_owned()]).iter().map(|s| (s != "crate").then(|| Setting::parse(s))).collect();
+    let list = |var: &str| {
+        std::env::var(var).ok().map(|v| {
+            v.split(',')
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+    };
+    let rates: Vec<u32> = list("RATES").map_or_else(
+        || RATES.to_vec(),
+        |r| {
+            r.iter()
+                .map(|k| k.parse().expect("RATES are kbit/s"))
+                .collect()
+        },
+    );
+    let settings: Vec<Option<Setting>> = list("SETTINGS")
+        .unwrap_or_else(|| vec!["crate".to_owned()])
+        .iter()
+        .map(|s| (s != "crate").then(|| Setting::parse(s)))
+        .collect();
     check_crate();
-    let grid = Grid { fft: Fft::new(), settings, rates, keep: std::env::var_os("KEEP").map(PathBuf::from) };
+    let grid = Grid {
+        fft: Fft::new(),
+        settings,
+        rates,
+        keep: std::env::var_os("KEEP").map(PathBuf::from),
+    };
     for kind in list("KINDS").unwrap_or_else(|| KINDS.iter().map(|k| k.to_string()).collect()) {
         grid.cells(&signal(50, &kind), "\"kind\"", &kind, 5, 60);
     }
-    let dir = std::env::var("SAMPLES").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("tmp/samples"));
+    let dir = std::env::var("SAMPLES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("tmp/samples"));
     let mut files = Vec::new();
     wavs(&dir, &mut files);
     files.sort();
     let wanted = list("FILES").unwrap_or_default();
     for path in files {
-        let file = path.strip_prefix(&dir).unwrap_or(&path).to_string_lossy().replace(' ', "_");
+        let file = path
+            .strip_prefix(&dir)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace(' ', "_");
         if !wanted.is_empty() && !wanted.iter().any(|w| file.contains(w.as_str())) {
             continue;
         }

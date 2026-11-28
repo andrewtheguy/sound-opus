@@ -18,6 +18,8 @@
   The encoder gets an independent decoder in its tests: FFmpeg's own, not its
   wrapper around libopus, run as `ffmpeg`, which the tests need on the path
   (`ffmpeg` on Debian and Ubuntu, `brew install ffmpeg` on macOS).
-- Do not run `cargo fmt`. Errors are `thiserror`: every caller branches on them.
+- Rust is kept as `cargo fmt` formats it under `rustfmt.toml`, and CI checks it. A `cargo fmt`
+  reformat alone runs neither the tests nor clippy.
+- Errors are `thiserror`: every caller branches on them.
 - A release is the version in `Cargo.toml` bumped and tagged `v<version>` on
   `main`; users pin the tag.
