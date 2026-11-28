@@ -93,7 +93,11 @@ pub struct Stream {
 impl Stream {
     /// Whether this is a stream Opus carries here.
     pub fn check(&self) -> Result<(), Error> {
-        if RATES.contains(&self.rate) && (1..=2).contains(&self.channels) { Ok(()) } else { Err(Error::Unsupported(*self)) }
+        if RATES.contains(&self.rate) && (1..=2).contains(&self.channels) {
+            Ok(())
+        } else {
+            Err(Error::Unsupported(*self))
+        }
     }
 
     /// The frames of samples in every packet: twenty milliseconds, 960 at
@@ -146,7 +150,11 @@ pub enum Error {
 
 /// Whether `bitrate`, in bits per second, is one an encoder takes.
 pub fn check_bitrate(bitrate: u32) -> Result<(), Error> {
-    if (BITRATE_MIN..=BITRATE_MAX).contains(&bitrate) { Ok(()) } else { Err(Error::Bitrate(bitrate)) }
+    if (BITRATE_MIN..=BITRATE_MAX).contains(&bitrate) {
+        Ok(())
+    } else {
+        Err(Error::Bitrate(bitrate))
+    }
 }
 
 fn refused(e: opus::Error) -> Error {
@@ -167,16 +175,27 @@ impl Encoder {
     pub fn new(stream: Stream, bitrate: u32) -> Result<Self, Error> {
         stream.check()?;
         check_bitrate(bitrate)?;
-        let channels = if stream.channels == 1 { Channels::Mono } else { Channels::Stereo };
-        let mut encoder = opus::Encoder::new(stream.rate, channels, Application::Audio).map_err(refused)?;
+        let channels = if stream.channels == 1 {
+            Channels::Mono
+        } else {
+            Channels::Stereo
+        };
+        let mut encoder =
+            opus::Encoder::new(stream.rate, channels, Application::Audio).map_err(refused)?;
         // Written out rather than left to libopus's defaults, which happen to
         // be the same: that the rate is an average, held near, is what a user's
         // own arithmetic and wording about it depend on.
         encoder.set_vbr(true).map_err(refused)?;
         encoder.set_vbr_constraint(true).map_err(refused)?;
-        encoder.set_bitrate(Bitrate::Bits(bitrate as i32)).map_err(refused)?;
+        encoder
+            .set_bitrate(Bitrate::Bits(bitrate as i32))
+            .map_err(refused)?;
         encoder.set_complexity(COMPLEXITY).map_err(refused)?;
-        Ok(Self { stream, encoder, packet: Box::new([0; MAX_PACKET]) })
+        Ok(Self {
+            stream,
+            encoder,
+            packet: Box::new([0; MAX_PACKET]),
+        })
     }
 
     /// The stream this encoder was made for.
@@ -188,7 +207,9 @@ impl Encoder {
     /// Nothing else changes and a decoder needs no telling.
     pub fn set_bitrate(&mut self, bitrate: u32) -> Result<(), Error> {
         check_bitrate(bitrate)?;
-        self.encoder.set_bitrate(Bitrate::Bits(bitrate as i32)).map_err(refused)
+        self.encoder
+            .set_bitrate(Bitrate::Bits(bitrate as i32))
+            .map_err(refused)
     }
 
     /// The samples, at 48 kHz, this encoder holds the sound back by:
@@ -201,14 +222,21 @@ impl Encoder {
 
     fn sized(&self, got: usize) -> Result<(), Error> {
         let want = self.stream.samples();
-        if got == want { Ok(()) } else { Err(Error::Block { got, want }) }
+        if got == want {
+            Ok(())
+        } else {
+            Err(Error::Block { got, want })
+        }
     }
 
     /// Append to `packet` the Opus packet of one block: [`Stream::samples`]
     /// signed 16-bit samples, interleaved.
     pub fn encode(&mut self, block: &[i16], packet: &mut Vec<u8>) -> Result<(), Error> {
         self.sized(block.len())?;
-        let length = self.encoder.encode(block, &mut self.packet[..]).map_err(|e| Error::Encode(e.to_string()))?;
+        let length = self
+            .encoder
+            .encode(block, &mut self.packet[..])
+            .map_err(|e| Error::Encode(e.to_string()))?;
         packet.extend_from_slice(&self.packet[..length]);
         Ok(())
     }
@@ -216,7 +244,10 @@ impl Encoder {
     /// The same, of samples as floats between -1 and 1.
     pub fn encode_float(&mut self, block: &[f32], packet: &mut Vec<u8>) -> Result<(), Error> {
         self.sized(block.len())?;
-        let length = self.encoder.encode_float(block, &mut self.packet[..]).map_err(|e| Error::Encode(e.to_string()))?;
+        let length = self
+            .encoder
+            .encode_float(block, &mut self.packet[..])
+            .map_err(|e| Error::Encode(e.to_string()))?;
         packet.extend_from_slice(&self.packet[..length]);
         Ok(())
     }
@@ -226,7 +257,10 @@ impl Encoder {
 mod tests {
     use super::*;
 
-    const STEREO: Stream = Stream { rate: 48_000, channels: 2 };
+    const STEREO: Stream = Stream {
+        rate: 48_000,
+        channels: 2,
+    };
 
     /// A tone on each channel of `stream`, an octave apart, `blocks` long.
     fn tone(stream: Stream, blocks: usize) -> Vec<i16> {
@@ -270,7 +304,11 @@ mod tests {
         for &byte in &page {
             crc ^= u32::from(byte) << 24;
             for _ in 0..8 {
-                crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
+                crc = if crc & 0x8000_0000 != 0 {
+                    (crc << 1) ^ 0x04c1_1db7
+                } else {
+                    crc << 1
+                };
             }
         }
         page[22..26].copy_from_slice(&crc.to_le_bytes());
@@ -302,7 +340,10 @@ mod tests {
         let mut ffmpeg = Command::new("ffmpeg")
             // `-c:a opus` before the input names the decoder: FFmpeg's, not
             // its wrapper around libopus.
-            .args(["-v", "error", "-c:a", "opus", "-i", "pipe:0", "-f", "s16le", "-ar", "48000", "-ac", &channels, "pipe:1"])
+            .args([
+                "-v", "error", "-c:a", "opus", "-i", "pipe:0", "-f", "s16le", "-ar", "48000",
+                "-ac", &channels, "pipe:1",
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -313,13 +354,25 @@ mod tests {
         let output = ffmpeg.wait_with_output().unwrap();
         writer.join().unwrap().unwrap();
         assert!(output.status.success(), "ffmpeg refused the stream");
-        let decoded: Vec<i16> = output.stdout.as_chunks::<2>().0.iter().map(|&pair| i16::from_le_bytes(pair)).collect();
-        assert_eq!(decoded.len(), packets.len() * 960 * usize::from(stream.channels), "every packet is twenty milliseconds");
+        let decoded: Vec<i16> = output
+            .stdout
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| i16::from_le_bytes(pair))
+            .collect();
+        assert_eq!(
+            decoded.len(),
+            packets.len() * 960 * usize::from(stream.channels),
+            "every packet is twenty milliseconds"
+        );
         decoded
     }
 
     fn energy(samples: impl Iterator<Item = i16>) -> f64 {
-        let (sum, count) = samples.fold((0.0, 0usize), |(sum, count), s| (sum + f64::from(s) * f64::from(s), count + 1));
+        let (sum, count) = samples.fold((0.0, 0usize), |(sum, count), s| {
+            (sum + f64::from(s) * f64::from(s), count + 1)
+        });
         sum / count as f64
     }
 
@@ -334,9 +387,25 @@ mod tests {
             }
         }
         assert_eq!(STEREO.block(), 960);
-        for stream in [Stream { rate: 44_100, channels: 2 }, Stream { rate: 48_000, channels: 0 }, Stream { rate: 48_000, channels: 3 }] {
+        for stream in [
+            Stream {
+                rate: 44_100,
+                channels: 2,
+            },
+            Stream {
+                rate: 48_000,
+                channels: 0,
+            },
+            Stream {
+                rate: 48_000,
+                channels: 3,
+            },
+        ] {
             assert!(matches!(stream.check(), Err(Error::Unsupported(s)) if s == stream));
-            assert!(matches!(Encoder::new(stream, BITRATE_DEFAULT), Err(Error::Unsupported(_))));
+            assert!(matches!(
+                Encoder::new(stream, BITRATE_DEFAULT),
+                Err(Error::Unsupported(_))
+            ));
             assert!(stream.head(PRE_SKIP, 48_000).is_err());
         }
     }
@@ -344,8 +413,15 @@ mod tests {
     #[test]
     fn a_rate_outside_libopus_is_refused() {
         for bitrate in [0, BITRATE_MIN - 1, BITRATE_MAX + 1, u32::MAX] {
-            assert!(matches!(Encoder::new(STEREO, bitrate), Err(Error::Bitrate(b)) if b == bitrate));
-            assert!(matches!(Encoder::new(STEREO, BITRATE_DEFAULT).unwrap().set_bitrate(bitrate), Err(Error::Bitrate(_))));
+            assert!(
+                matches!(Encoder::new(STEREO, bitrate), Err(Error::Bitrate(b)) if b == bitrate)
+            );
+            assert!(matches!(
+                Encoder::new(STEREO, BITRATE_DEFAULT)
+                    .unwrap()
+                    .set_bitrate(bitrate),
+                Err(Error::Bitrate(_))
+            ));
         }
         for bitrate in [BITRATE_MIN, BITRATE_DEFAULT, BITRATE_MAX] {
             assert!(Encoder::new(STEREO, bitrate).is_ok());
@@ -377,7 +453,15 @@ mod tests {
         assert_eq!(u16::from_le_bytes([head[10], head[11]]), 312);
         assert_eq!(u32::from_le_bytes(head[12..16].try_into().unwrap()), 44_100);
         assert_eq!(&head[16..19], &[0, 0, 0], "no gain, mapping family 0");
-        assert_eq!(Stream { rate: 16_000, channels: 1 }.head(0, 16_000).unwrap()[9], 1);
+        assert_eq!(
+            Stream {
+                rate: 16_000,
+                channels: 1
+            }
+            .head(0, 16_000)
+            .unwrap()[9],
+            1
+        );
         for rate in RATES {
             let mut encoder = Encoder::new(Stream { rate, channels: 2 }, BITRATE_DEFAULT).unwrap();
             assert_eq!(encoder.pre_skip().unwrap(), PRE_SKIP, "{rate} Hz");
@@ -388,8 +472,20 @@ mod tests {
     fn a_block_of_the_wrong_size_is_refused() {
         let mut encoder = Encoder::new(STEREO, BITRATE_DEFAULT).unwrap();
         let mut packet = Vec::new();
-        assert!(matches!(encoder.encode(&[0; 1919], &mut packet), Err(Error::Block { got: 1919, want: 1920 })));
-        assert!(matches!(encoder.encode_float(&[0.0; 960], &mut packet), Err(Error::Block { got: 960, want: 1920 })));
+        assert!(matches!(
+            encoder.encode(&[0; 1919], &mut packet),
+            Err(Error::Block {
+                got: 1919,
+                want: 1920
+            })
+        ));
+        assert!(matches!(
+            encoder.encode_float(&[0.0; 960], &mut packet),
+            Err(Error::Block {
+                got: 960,
+                want: 1920
+            })
+        ));
         assert!(packet.is_empty());
         encoder.encode(&[0; 1920], &mut packet).unwrap();
         assert!(!packet.is_empty());
@@ -418,8 +514,14 @@ mod tests {
                 let decoded = decode(stream, &packets(&mut encoder, &pcm));
                 // Past the encoder settling; the decoder's samples are at
                 // 48 kHz, and a tone's energy is the same at any rate.
-                let (before, after) = (energy(pcm[5 * stream.samples()..].iter().copied()), energy(decoded[decoded.len() / 5..].iter().copied()));
-                assert!((0.5..2.0).contains(&(after / before)), "{stream:?}: {after} against {before}");
+                let (before, after) = (
+                    energy(pcm[5 * stream.samples()..].iter().copied()),
+                    energy(decoded[decoded.len() / 5..].iter().copied()),
+                );
+                assert!(
+                    (0.5..2.0).contains(&(after / before)),
+                    "{stream:?}: {after} against {before}"
+                );
             }
         }
     }
@@ -428,14 +530,23 @@ mod tests {
     #[test]
     fn a_hard_panned_signal_keeps_its_side() {
         let mut pcm = tone(STEREO, 25);
-        pcm.iter_mut().skip(1).step_by(2).for_each(|right| *right = 0);
+        pcm.iter_mut()
+            .skip(1)
+            .step_by(2)
+            .for_each(|right| *right = 0);
         let mut encoder = Encoder::new(STEREO, BITRATE_DEFAULT).unwrap();
         let decoded = decode(STEREO, &packets(&mut encoder, &pcm));
         let settled = &decoded[5 * STEREO.samples()..];
         let left = energy(settled.iter().copied().step_by(2));
         let right = energy(settled.iter().copied().skip(1).step_by(2));
-        assert!(left > 1_000_000.0, "the left channel carries the tone: {left}");
-        assert!(right * 10.0 < left, "the right is far quieter: {right} against {left}");
+        assert!(
+            left > 1_000_000.0,
+            "the left channel carries the tone: {left}"
+        );
+        assert!(
+            right * 10.0 < left,
+            "the right is far quieter: {right} against {left}"
+        );
     }
 
     /// Floats and 16-bit samples of the same sound are the same stream.
@@ -454,7 +565,8 @@ mod tests {
             .collect();
         let decoded = decode(STEREO, &packets);
         let settled = 5 * STEREO.samples();
-        let ratio = energy(decoded[settled..].iter().copied()) / energy(pcm[settled..].iter().copied());
+        let ratio =
+            energy(decoded[settled..].iter().copied()) / energy(pcm[settled..].iter().copied());
         assert!((0.5..2.0).contains(&ratio), "{ratio}");
     }
 
@@ -479,8 +591,14 @@ mod tests {
         let before = packets(&mut encoder, &pcm);
         encoder.set_bitrate(16_000).unwrap();
         let after = packets(&mut encoder, &pcm);
-        let average = |packets: &[Vec<u8>]| packets.iter().map(Vec::len).sum::<usize>() / packets.len();
-        assert!(average(&after) * 2 < average(&before), "{} against {}", average(&after), average(&before));
+        let average =
+            |packets: &[Vec<u8>]| packets.iter().map(Vec::len).sum::<usize>() / packets.len();
+        assert!(
+            average(&after) * 2 < average(&before),
+            "{} against {}",
+            average(&after),
+            average(&before)
+        );
         let all: Vec<Vec<u8>> = before.into_iter().chain(after).collect();
         decode(STEREO, &all);
     }
